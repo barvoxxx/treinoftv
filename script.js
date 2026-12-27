@@ -7,7 +7,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "1030204059622",
   appId: "1:1030204059622:web:de22c6a68c300d0c5c3027"
 };
-const FIREBASE_ADMIN_UID = "COLOQUE_UID_DO_ADMIN";
+const FIREBASE_ADMIN_UID = "59tE3BFwV6YbahlmWTEb5PzdXMG2";
 const DAYS = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"];
 const DAY_SHORT = ["SEG", "TER", "QUA", "QUI", "SEX", "SÁB", "DOM"];
 const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
@@ -379,7 +379,7 @@ function sharedDocument() {
 
 function handleAdminAuth(user) {
   authUser = user;
-  adminMode = Boolean(user && !FIREBASE_ADMIN_UID.startsWith("COLOQUE_") && user.uid === FIREBASE_ADMIN_UID);
+  adminMode = Boolean(user && user.uid === FIREBASE_ADMIN_UID);
   renderAll();
 }
 
@@ -397,8 +397,6 @@ function updateAdminInterface() {
 
   if (adminMode) {
     $("#admin-access-status").textContent = "Modo de edição ativo. As alterações são compartilhadas com todos.";
-  } else if (authUser && FIREBASE_ADMIN_UID.startsWith("COLOQUE_")) {
-    $("#admin-access-status").textContent = "Conta conectada. Copie o UID acima para FIREBASE_ADMIN_UID em script.js e para as regras do Firestore.";
   } else if (authUser) {
     $("#admin-access-status").textContent = "Esta conta não está autorizada a editar o conteúdo compartilhado.";
   } else {
