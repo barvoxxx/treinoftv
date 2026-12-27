@@ -98,7 +98,7 @@
         <section class="page" id="page-hydration">
           <div class="page-heading"><div><p class="eyebrow">CUIDE DO SEU RITMO</p><h1>Hidratação<span>.</span></h1><p class="subheading">Consulte o acompanhamento compartilhado.</p></div><button class="button button-quiet" data-page="settings">Ver configurações</button></div>
           <div class="hydration-grid">
-            <article class="card hydration-main"><div class="card-heading"><div><p class="eyebrow">CONSUMO DE HOJE</p><h2 id="hydration-date">Hoje</h2></div><span class="heading-icon blue">◉</span></div><div class="hydration-total"><strong id="hydration-total">0</strong><span>ml consumidos</span></div><div class="progress-track large-track"><div id="hydration-progress" class="progress-fill blue-fill"></div></div><div class="goal-row"><span id="hydration-goal-label">Meta não definida</span><span id="hydration-percent">0%</span></div><p id="hydration-remaining" class="muted">Dados públicos somente para consulta.</p></article>
+            <article class="card hydration-main"><div class="card-heading"><div><p class="eyebrow">CONSUMO DE HOJE</p><h2 id="hydration-date">Hoje</h2></div><span class="heading-icon blue">◉</span></div><div class="hydration-total"><strong id="hydration-total">0</strong><span>ml consumidos</span></div><div class="progress-track large-track"><div id="hydration-progress" class="progress-fill blue-fill"></div></div><div class="goal-row"><span id="hydration-goal-label">Meta não definida</span><span id="hydration-percent">0%</span></div><p id="hydration-remaining" class="muted">Dados públicos somente para consulta.</p><div class="water-quick-actions" data-admin-only hidden><button type="button" data-water="200">+ 200 ml</button><button type="button" data-water="300">+ 300 ml</button><button type="button" data-water="500">+ 500 ml</button><button type="button" data-water="1000">+ 1 L</button></div><form id="custom-water-form" class="custom-water-form" data-admin-only hidden><label class="sr-only" for="custom-water">Quantidade personalizada em ml</label><input id="custom-water" type="number" min="1" step="1" placeholder="Quantidade personalizada (ml)" required><button class="button button-primary" type="submit">Adicionar</button></form></article>
             <article class="card hydration-history"><div class="card-heading"><div><p class="eyebrow">HISTÓRICO DIÁRIO</p><h2>Registros de água</h2></div><div class="history-controls"><input id="history-date" type="date" aria-label="Escolher data do histórico"><span class="muted small" id="water-record-count">0 registros</span></div></div><div id="water-records" class="water-records"></div></article>
           </div>
           <div class="card hydration-chart-card"><div class="card-heading"><div><p class="eyebrow">SEUS ÚLTIMOS 7 DIAS</p><h2>Consumo semanal</h2></div><span class="chart-unit">LITROS</span></div><div id="hydration-chart" class="bar-chart"></div></div>
@@ -113,13 +113,16 @@
         </section>
 
         <section class="page" id="page-settings">
-          <div class="page-heading"><div><p class="eyebrow">CONTEÚDO COMPARTILHADO</p><h1>Configurações<span>.</span></h1><p class="subheading">Informações públicas, somente para consulta.</p></div></div>
+          <div class="page-heading"><div><p class="eyebrow">CONTEÚDO COMPARTILHADO</p><h1>Configurações<span>.</span></h1><p class="subheading">Dados públicos com edição protegida para a conta administradora.</p></div></div>
           <div class="settings-grid">
-            <article class="card settings-card"><div class="card-heading"><div><p class="eyebrow">HIDRATAÇÃO</p><h2>Meta diária</h2></div><span class="heading-icon blue">◉</span></div><p class="muted">Meta compartilhada: <strong id="water-goal-display">não definida</strong>. A edição é feita pelo Firebase Console.</p></article>
+            <article class="card settings-card"><div class="card-heading"><div><p class="eyebrow">HIDRATAÇÃO</p><h2>Meta diária</h2></div><span class="heading-icon blue">◉</span></div><p class="muted" data-viewer-only>Meta compartilhada: <strong id="water-goal-display">não definida</strong>.</p><form id="goal-form" class="inline-form" data-admin-only hidden><label for="water-goal">Meta em litros</label><div><input id="water-goal" type="number" min="0.1" max="20" step="0.1" placeholder="Ex.: 2.0" required><button class="button button-primary" type="submit">Salvar meta</button></div></form></article>
             <article class="card settings-card"><div class="card-heading"><div><p class="eyebrow">APARÊNCIA</p><h2>Tema</h2></div><span class="heading-icon green">◐</span></div><p class="muted">Tema compartilhado: <strong id="theme-display">Escuro</strong>.</p></article>
             <article class="card settings-card schedule-settings"><div class="card-heading"><div><p class="eyebrow">ROTINA SEMANAL</p><h2>Programação fixa</h2></div><span class="heading-icon orange">▦</span></div><p class="muted">Programação compartilhada, somente para consulta.</p><div id="weekly-editor" class="weekly-editor"></div></article>
-            <article class="card settings-card"><div class="card-heading"><div><p class="eyebrow">SINCRONIZAÇÃO</p><h2>Firestore</h2></div><span class="heading-icon green">↻</span></div><p class="muted">O conteúdo é público e todos os visitantes o consultam sem login. Ninguém pode editar pelo app. Para permitir leitura pública, dentro de <code>match /databases/{database}/documents</code>, use esta regra e remova permissões de escrita mais amplas:</p><div id="firestore-settings-status" class="connection-status">Verificando conexão...</div><pre class="rules-snippet">match /shared/appState {
+            <article class="card settings-card"><div class="card-heading"><div><p class="eyebrow">ACESSO DE ADMINISTRADOR</p><h2>Edição compartilhada</h2></div><span class="heading-icon green">🔒</span></div><p id="admin-access-status" class="muted">Visitantes podem consultar. Entre com a conta administradora para editar.</p><p id="admin-uid-row" class="muted hidden">UID da conta: <code id="admin-uid"></code></p><button id="admin-login-open" class="button button-primary">Entrar para editar</button><button id="admin-logout" class="button button-quiet hidden">Sair do modo de edição</button><p class="muted small">Ative E-mail/senha no Firebase Authentication e crie a conta administradora pelo Console.</p></article>
+            <article class="card settings-card"><div class="card-heading"><div><p class="eyebrow">SINCRONIZAÇÃO</p><h2>Firestore</h2></div><span class="heading-icon green">↻</span></div><p class="muted">O conteúdo é público para leitura; a escrita deve ser liberada somente para o UID administrador. Entre com sua conta, copie o UID mostrado, substitua <code>COLOQUE_UID_DO_ADMIN</code> em <code>FIREBASE_ADMIN_UID</code> no script e substitua <code>UID_DO_ADMIN</code> na regra. Remova qualquer regra mais ampla que também permita escrita:</p><div id="firestore-settings-status" class="connection-status">Verificando conexão...</div><pre class="rules-snippet">match /shared/appState {
   allow read: if true;
+  allow write: if request.auth != null
+    &amp;&amp; request.auth.uid == "UID_DO_ADMIN";
 }</pre></article>
           </div>
         </section>
@@ -135,6 +138,17 @@
     <button class="mobile-nav-link" data-page="hydration"><span>◉</span>Água</button>
     <button class="mobile-nav-link" data-page="statistics"><span>▥</span>Dados</button>
   </nav>
+
+  <dialog id="admin-auth-dialog" class="modal auth-modal">
+    <form method="dialog" class="modal-close-form"><button class="icon-button close-button" aria-label="Fechar">×</button></form>
+    <div class="modal-header"><p class="eyebrow">MODO DE EDIÇÃO</p><h2>Entrar como administrador</h2><p>Visitantes continuam vendo o conteúdo sem entrar. Use a conta criada no Firebase Authentication.</p></div>
+    <form id="admin-auth-form">
+      <div class="form-field"><label for="admin-email">E-mail</label><input id="admin-email" type="email" autocomplete="username" required></div>
+      <div class="form-field"><label for="admin-password">Senha</label><input id="admin-password" type="password" autocomplete="current-password" required></div>
+      <p id="admin-auth-dialog-error" class="auth-error" role="alert"></p>
+      <button class="button button-primary full-width" type="submit">Entrar</button>
+    </form>
+  </dialog>
 
   <dialog id="day-dialog" class="modal">
     <form method="dialog" class="modal-close-form"><button class="icon-button close-button" aria-label="Fechar">×</button></form>

@@ -7,6 +7,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "1030204059622",
   appId: "1:1030204059622:web:de22c6a68c300d0c5c3027"
 };
+const FIREBASE_ADMIN_UID = "COLOQUE_UID_DO_ADMIN";
 const DAYS = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"];
 const DAY_SHORT = ["SEG", "TER", "QUA", "QUI", "SEX", "SÁB", "DOM"];
 const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
@@ -253,9 +254,13 @@ const state = {
   hydration: []
 };
 let firestore = null;
+let authUser = null;
+let adminMode = false;
+let firestoreEnabled = false;
 let currentMonth = 0;
 let workoutFilter = "all";
 let activePage = "dashboard";
+let persistQueue = Promise.resolve();
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -269,6 +274,7 @@ const todayISO = () => iso(new Date());
 const weekdayIndex = date => (date.getDay() + 6) % 7;
 const dateLabel = (date, options = { day: "numeric", month: "long" }) => new Intl.DateTimeFormat("pt-BR", options).format(date);
 const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+const uid = () => crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
 function toast(message, error = false) {
   const item = document.createElement("div");
@@ -298,18 +304,26 @@ async function connectFirestore() {
   }
   $("#main-content").inert = true;
   try {
-    const [appSdk, dbSdk] = await Promise.all([
+    const [appSdk, dbSdk, authSdk] = await Promise.all([
       import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js"),
-      import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js")
+      import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js"),
+      import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js")
     ]);
     const app = appSdk.initializeApp(FIREBASE_CONFIG);
     const db = dbSdk.getFirestore(app);
+    const auth = authSdk.getAuth(app);
     firestore = {
       db,
+      auth,
       doc: dbSdk.doc,
       getDoc: dbSdk.getDoc,
-      onSnapshot: dbSdk.onSnapshot
+      setDoc: dbSdk.setDoc,
+      onSnapshot: dbSdk.onSnapshot,
+      onAuthStateChanged: authSdk.onAuthStateChanged,
+      signIn: authSdk.signInWithEmailAndPassword,
+      signOut: authSdk.signOut
     };
+    firestore.onAuthStateChanged(auth, handleAdminAuth);
     $("#sync-label").textContent = "Carregando dados compartilhados...";
     $("#firestore-settings-status").textContent = "Conectando ao documento público compartilhado...";
     await loadSharedData();
@@ -330,8 +344,9 @@ async function loadSharedData() {
     if (data) mergeLoadedState(data);
     $("#main-content").inert = false;
     $("#sync-label").textContent = data ? "Conteúdo compartilhado carregado" : "Exibindo plano inicial";
+    firestoreEnabled = true;
     $("#firestore-settings-status").textContent = data
-      ? "Dados públicos carregados. A edição é feita pelo Firebase Console."
+      ? "Dados públicos carregados. Só a conta administradora pode editar."
       : "Documento /shared/appState não existe; exibindo o plano inicial do app.";
     $("#firebase-warning").classList.add("hidden");
     renderAll();
@@ -360,6 +375,41 @@ async function loadSharedData() {
 function sharedDocument() {
   if (!firestore) throw new Error("Firestore ainda não foi inicializado.");
   return firestore.doc(firestore.db, "shared", "appState");
+}
+
+function handleAdminAuth(user) {
+  authUser = user;
+  adminMode = Boolean(user && !FIREBASE_ADMIN_UID.startsWith("COLOQUE_") && user.uid === FIREBASE_ADMIN_UID);
+  renderAll();
+}
+
+function updateAdminInterface() {
+  $$("[data-admin-only]").forEach(element => {
+    setHidden(element, !adminMode);
+  });
+  $$("[data-viewer-only]").forEach(element => {
+    setHidden(element, adminMode);
+  });
+  setHidden($("#admin-login-open"), Boolean(authUser));
+  setHidden($("#admin-logout"), !authUser);
+  setHidden($("#admin-uid-row"), !authUser);
+  $("#admin-uid").textContent = authUser ? authUser.uid : "";
+
+  if (adminMode) {
+    $("#admin-access-status").textContent = "Modo de edição ativo. As alterações são compartilhadas com todos.";
+  } else if (authUser && FIREBASE_ADMIN_UID.startsWith("COLOQUE_")) {
+    $("#admin-access-status").textContent = "Conta conectada. Copie o UID acima para FIREBASE_ADMIN_UID em script.js e para as regras do Firestore.";
+  } else if (authUser) {
+    $("#admin-access-status").textContent = "Esta conta não está autorizada a editar o conteúdo compartilhado.";
+  } else {
+    $("#admin-access-status").textContent = "Visitantes podem consultar. Entre com a conta administradora para editar.";
+  }
+}
+
+function setHidden(element, hidden) {
+  element.hidden = hidden;
+  element.style.display = hidden ? "none" : "";
+  element.classList.toggle("hidden", hidden);
 }
 
 async function fetchData() {
@@ -392,6 +442,50 @@ function mergeLoadedState(data) {
   state.daily = data.daily && typeof data.daily === "object" ? data.daily : {};
   state.hydration = Array.isArray(data.hydration) ? data.hydration : [];
   applyTheme();
+}
+
+function saveData() {
+  if (!adminMode) {
+    return Promise.resolve(false);
+  }
+  if (!firestoreEnabled || !firestore) {
+    toast("Firestore indisponível. A alteração não foi salva.", true);
+    return Promise.resolve(false);
+  }
+  const updatedState = clone(state);
+  persistQueue = persistQueue.then(async () => {
+    await firestore.setDoc(sharedDocument(), updatedState);
+  }).then(() => {
+    $("#sync-label").textContent = "Alterações salvas";
+    return true;
+  }).catch(error => {
+    console.error("Falha ao salvar no Firestore:", error);
+    $("#sync-label").textContent = "Erro ao salvar";
+    toast("Não foi possível salvar. Verifique a conexão e as regras de acesso.", true);
+    return false;
+  });
+  $("#sync-label").textContent = "Salvando alterações...";
+  renderAll();
+  return persistQueue;
+}
+
+function updateData(change) {
+  if (!adminMode) return Promise.resolve(false);
+  change(state);
+  return saveData();
+}
+
+function addHydration(ml) {
+  if (!Number.isFinite(ml) || ml <= 0) {
+    toast("Informe uma quantidade maior que zero.", true);
+    return Promise.resolve(false);
+  }
+  return updateData(current => current.hydration.push({
+    id: uid(),
+    date: todayISO(),
+    timestamp: new Date().toISOString(),
+    ml: Math.round(ml)
+  })).then(ok => { if (ok) toast("Consumo de água registrado."); });
 }
 
 function dayData(date) {
@@ -486,7 +580,9 @@ function renderDashboard() {
   $("#dash-water").textContent = (water / 1000).toFixed(1);
   $("#dash-goal").textContent = goal ? (goal / 1000).toFixed(1) : "—";
   $("#dash-water-progress").style.width = `${goal ? Math.min(100, water / goal * 100) : 0}%`;
-  $("#dash-water-remaining").textContent = goal ? water >= goal ? "Meta diária alcançada!" : `Faltam ${((goal - water) / 1000).toFixed(1)} L para sua meta` : "Defina sua meta diária nas configurações";
+  $("#dash-water-remaining").textContent = goal
+    ? water >= goal ? "Meta diária alcançada!" : `Faltam ${((goal - water) / 1000).toFixed(1)} L para sua meta`
+    : adminMode ? "Defina sua meta nas configurações" : "Meta diária ainda não definida";
   $("#week-completed").textContent = weekCompletedCount();
   const dates = getWeekDates();
   $("#week-mini").innerHTML = dates.map(day => {
@@ -608,7 +704,9 @@ function renderHydration() {
   $("#hydration-progress").style.width = `${Math.min(100, percent)}%`;
   $("#hydration-goal-label").textContent = goal ? `Meta: ${(goal / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} L` : "Meta não definida";
   $("#hydration-percent").textContent = goal ? `${percent}%` : "—";
-  $("#hydration-remaining").textContent = goal ? total >= goal ? "Meta diária alcançada. Parabéns!" : `Faltam ${(goal - total).toLocaleString("pt-BR")} ml para a sua meta.` : "Defina uma meta pessoal nas configurações.";
+  $("#hydration-remaining").textContent = goal
+    ? total >= goal ? "Meta diária alcançada. Parabéns!" : `Faltam ${(goal - total).toLocaleString("pt-BR")} ml para a sua meta.`
+    : adminMode ? "Defina a meta diária nas configurações." : "Meta diária ainda não definida.";
   if (!$("#history-date").value) $("#history-date").value = date;
   renderWaterRecords($("#history-date").value);
   renderWaterChart($("#hydration-chart"), 7, false);
@@ -670,6 +768,7 @@ function renderWeeklyEditor() {
 }
 
 function renderAll() {
+  updateAdminInterface();
   renderDashboard();
   renderCalendar();
   renderWorkouts();
@@ -679,6 +778,7 @@ function renderAll() {
   $("#water-goal-display").textContent = state.settings.waterGoalMl
     ? `${(state.settings.waterGoalMl / 1000).toLocaleString("pt-BR")} L`
     : "não definida";
+  $("#water-goal").value = state.settings.waterGoalMl ? (state.settings.waterGoalMl / 1000).toString() : "";
   $("#theme-display").textContent = state.settings.theme === "light" ? "Claro" : "Escuro";
 }
 
@@ -707,13 +807,40 @@ function openDayDialog(date) {
       const exerciseId = exercise.id || String(index);
       return `${heading}<div class="exercise-check-row"><span>${log.exercises?.[exerciseId] ? "✓" : "○"}</span><span>${esc(exercise.name)}${details ? `<small>${esc(details)}</small>` : ""}</span>${exercisePhotoButton(exercise)}</div>`;
     }).join("")}</div>` : "";
-    const statusText = { completed: "Concluído", partial: "Parcial", missed: "Não realizado", pending: "Pendente" }[log.status] || "Pendente";
-    return `<div class="dialog-workout"><div class="dialog-workout-top"><i class="schedule-color ${CATEGORY[item.category]?.color || "sand"}"></i><strong>${esc(item.name)}</strong></div><p class="status-badge ${log.status}">${statusText}</p>${checks}</div>`;
+    const statusText = { completed: "Concluído", partial: "Parcial", missed: "Não fiz o treino", pending: "Pendente" }[log.status] || "Pendente";
+    const statusMarkup = adminMode
+      ? `<div class="dialog-status"><button data-day-status="completed" data-item-id="${esc(item.id)}" class="${log.status === "completed" ? "selected" : ""}">Treino concluído</button><button data-day-status="missed" data-item-id="${esc(item.id)}" class="${log.status === "missed" ? "selected" : ""}">Não fiz o treino</button></div>`
+      : `<p class="status-badge ${log.status}">${statusText}</p>`;
+    return `<div class="dialog-workout"><div class="dialog-workout-top"><i class="schedule-color ${CATEGORY[item.category]?.color || "sand"}"></i><strong>${esc(item.name)}</strong></div>${statusMarkup}${checks}</div>`;
   }).join("") || '<p class="empty-inline">Dia de descanso.</p>';
   const notes = dayData(date).notes;
   $("#day-dialog-content").innerHTML = `<div class="modal-header"><p class="eyebrow">${DAYS[weekdayIndex(dateObject)].toUpperCase()}</p><h2>${dateLabel(dateObject, { day: "numeric", month: "long", year: "numeric" })}</h2><p>Detalhes do plano e do acompanhamento.</p></div><div id="day-items">${itemsMarkup}</div>${notes ? `<p class="muted">Observações: ${esc(notes)}</p>` : ""}`;
   const dialog = $("#day-dialog");
   if (!dialog.open) dialog.showModal();
+  bindDayDialog(date);
+}
+
+function bindDayDialog(date) {
+  const content = $("#day-dialog-content");
+  content.onclick = event => {
+    if (!adminMode) return;
+    const button = event.target.closest("[data-day-status]");
+    if (!button) return;
+    const data = ensureDay(date);
+    const itemId = button.dataset.itemId;
+    data.logs[itemId] = { ...logFor(date, itemId), status: button.dataset.dayStatus };
+    saveData().then(ok => {
+      if (!ok) return;
+      toast(button.dataset.dayStatus === "completed" ? "Treino marcado como concluído." : "Treino marcado como não realizado.");
+      openDayDialog(date);
+    });
+  };
+}
+
+function ensureDay(date) {
+  if (!state.daily[date]) state.daily[date] = { notes: "", overrideCategories: null, extras: [], logs: {} };
+  if (!state.daily[date].logs) state.daily[date].logs = {};
+  return state.daily[date];
 }
 
 function bindEvents() {
@@ -746,6 +873,53 @@ function bindEvents() {
     renderWorkouts();
   });
   $("#history-date").addEventListener("change", event => renderWaterRecords(event.currentTarget.value));
+  $("#admin-login-open").addEventListener("click", () => $("#admin-auth-dialog").showModal());
+  $("#admin-auth-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    $("#admin-auth-dialog-error").textContent = "";
+    if (!firestore) {
+      $("#admin-auth-dialog-error").textContent = "Firebase ainda não está conectado.";
+      return;
+    }
+    try {
+      await firestore.signIn(firestore.auth, $("#admin-email").value.trim(), $("#admin-password").value);
+      $("#admin-auth-dialog").close();
+      $("#admin-auth-form").reset();
+    } catch (error) {
+      console.error("Falha ao entrar no modo de edição:", error);
+      $("#admin-auth-dialog-error").textContent = error.code === "auth/invalid-credential"
+        ? "E-mail ou senha incorretos."
+        : "Não foi possível entrar. Verifique a conta administradora e se E-mail/senha está ativado no Firebase.";
+    }
+  });
+  $("#admin-logout").addEventListener("click", async () => {
+    try {
+      await firestore.signOut(firestore.auth);
+    } catch (error) {
+      console.error("Falha ao sair do modo de edição:", error);
+      toast("Não foi possível sair do modo de edição.", true);
+    }
+  });
+  $("#goal-form").addEventListener("submit", event => {
+    event.preventDefault();
+    if (!adminMode) return;
+    const liters = Number($("#water-goal").value);
+    if (!Number.isFinite(liters) || liters <= 0 || liters > 20) {
+      toast("Informe uma meta maior que zero e de até 20 litros.", true);
+      return;
+    }
+    updateData(current => { current.settings.waterGoalMl = Math.round(liters * 1000); })
+      .then(ok => { if (ok) toast("Meta diária atualizada."); });
+  });
+  $("#custom-water-form").addEventListener("submit", event => {
+    event.preventDefault();
+    if (!adminMode) return;
+    const input = $("#custom-water");
+    addHydration(Number(input.value)).then(ok => { if (ok) input.value = ""; });
+  });
+  $$(".water-quick-actions [data-water]").forEach(button => button.addEventListener("click", () => {
+    if (adminMode) addHydration(Number(button.dataset.water));
+  }));
 }
 
 async function init() {
